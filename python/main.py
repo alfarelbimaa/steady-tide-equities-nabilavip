@@ -14,7 +14,11 @@ small, steady, diversified long book, never leverage or lottery sizing.
 - Take-profit trim when a position runs far above target; halve the book
   if equity draws down past a hard budget; flatten into the deadline so
   the final mark is cash, not overnight variance.
-Stdlib only. Keys come from the environment, never from the repo.
+2026-12-22 news push: chip export-control bill hit Nasdaq futures
+-1.1% premarket (NVDA ~-5%), 10Y yield >5%, PCE next morning; tech
+weights cut (AAPL/MSFT), SPY kept, first tranche delayed 30m past
+the open so bearish-engulfing/doji confirmation can defer entries,
+flatten 15:45 ET. Stdlib only. Keys come from the environment, never from the repo.
 """
 from __future__ import annotations
 import json, os, sys, time, urllib.request, urllib.error
@@ -130,8 +134,13 @@ class Bot:
                 self.state["peak_equity"] = max(self.state["peak_equity"], equity)
                 pos = {p["symbol"]: p for p in api("/v1/positions").get("items", [])}
                 log(f"equity={equity:.2f} cash={acct.get('cash')} positions={ {k: v.get('qty') for k, v in pos.items()} }")
-                # Flatten into the deadline: final mark should be cash.
-                if now >= deadline - 2700 and not self.state["flattened"]:
+                # Flatten before the NYSE close (config flatten_at) so the
+                # final mark is cash, not overnight variance; deadline-45m
+                # is the fallback when no flatten_at is configured.
+                flatten_at = CONFIG.get("flatten_at")
+                flatten_ts = (datetime.fromisoformat(flatten_at.replace("Z", "+00:00")).timestamp()
+                              if flatten_at else deadline - 2700)
+                if now >= flatten_ts and not self.state["flattened"]:
                     for sym, p in pos.items():
                         q = float(p.get("qty") or 0)
                         if q > 0: self.order(sym, "sell", qty=q)
@@ -144,7 +153,9 @@ class Bot:
                         if q > 0: self.order(sym, "sell", qty=q / 2)
                     self.state["halved"] = True; self.save(); log("drawdown budget hit: book halved")
                 # Tranche entries.
-                elif now >= self.state["next_tranche_at"]:
+                elif now >= max(self.state["next_tranche_at"],
+                                datetime.fromisoformat(CONFIG["start_after"].replace("Z", "+00:00")).timestamp()
+                                if CONFIG.get("start_after") else 0):
                     pending = [s for s in weights if self.state["tranches_done"].get(s, 0) < TRANCHES]
                     if pending:
                         forced = now >= deadline - 6 * 3600

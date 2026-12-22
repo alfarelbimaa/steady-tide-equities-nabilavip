@@ -2,9 +2,11 @@
   "asset_class": "stock",
   "weights": {
     "SPY": 0.045,
-    "AAPL": 0.027,
-    "MSFT": 0.018
+    "AAPL": 0.012,
+    "MSFT": 0.008
   },
   "deadline": "2026-12-23T03:44:00Z",
-  "tranche_gap_sec": 1200
+  "tranche_gap_sec": 1200,
+  "start_after": "2026-12-22T15:00:00Z",
+  "flatten_at": "2026-12-22T20:45:00Z"
 }
