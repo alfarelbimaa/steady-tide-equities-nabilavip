@@ -22,7 +22,8 @@ KEY = os.environ["CT_API_KEY"]
 COMMIT8 = os.environ["RACE_COMMIT8"].lower()
 CONFIG = json.loads(os.environ["STEADY_TIDE_CONFIG"])  # symbols/weights/class/deadline
 STATE_PATH = os.environ.get("BOT_STATE", "bot-state.json")
-TRANCHES = 4
+TRANCHES = 6
+MAX_CHUNK_USD = 250.0  # venue volume_cap rejects larger market orders
 TRANCHE_GAP_SEC = int(CONFIG.get("tranche_gap_sec", 1500))
 POLL_SEC = 60
 
@@ -82,6 +83,30 @@ class Bot:
             log(f"order {cid} HTTP {exc.code}: {exc.read().decode(errors='replace')[:300]}")
             self.save()
             return None
+    def order_chunked(self, symbol, notional):
+        """Split a tranche into <=MAX_CHUNK_USD market orders (volume_cap),
+        verify each fill, retry a rejected chunk once at half size."""
+        import math
+        chunks = max(1, math.ceil(notional / MAX_CHUNK_USD))
+        size = notional / chunks
+        filled = 0
+        for i in range(chunks):
+            o = self.order(symbol, "buy", notional=size)
+            if o and o.get("id"):
+                time.sleep(6)
+                try:
+                    chk = api(f"/v1/orders/{o['id']}")
+                    st = (chk.get("order") or chk).get("status")
+                except Exception:
+                    st = o.get("status")
+                log(f"chunk {symbol} {i+1}/{chunks} status={st}")
+                if st == "filled":
+                    filled += 1
+                elif st == "rejected":
+                    o2 = self.order(symbol, "buy", notional=size / 2)
+                    if o2: filled += 1
+            if i + 1 < chunks: time.sleep(15)
+        return filled > 0
     def momentum_ok(self, symbol, price):
         hist = self.state["history"].setdefault(symbol, [])
         if price: hist.append([time.time(), price]); del hist[:-120]
@@ -123,7 +148,7 @@ class Bot:
                             if not forced and not self.momentum_ok(sym, price):
                                 log(f"defer {sym}: negative momentum"); continue
                             notional = equity * weights[sym] / TRANCHES
-                            if self.order(sym, "buy", notional=notional):
+                            if self.order_chunked(sym, notional):
                                 self.state["tranches_done"][sym] = self.state["tranches_done"].get(sym, 0) + 1
                                 acted = True
                         self.state["next_tranche_at"] = now + (TRANCHE_GAP_SEC if acted else 600)

@@ -9,7 +9,7 @@
 ## Strategy
 
 - Target exposure 9% of equity: SPY 4.5%, AAPL 2.7%, MSFT 1.8%.
-- Four tranches per symbol, 20 minutes apart (12 fills by construction), every order tagged `mf1.<commit8>.<n>`.
+- Six tranches per symbol, 20 minutes apart, each split into <=$250 chunks under the venue volume cap (36+ fills by construction), every order tagged `mf1.<commit8>.<n>`.
 - Tranche deferred while 25-minute momentum is below -0.4%; forced from 6h before the deadline so the 10-fill gate is never missed.
 - Take-profit trim above 1.4x target weight; book halved once on a -1.2% equity drawdown from peak; flattened 45 minutes before the deadline.
 - `PREDICTED.json` binds the fresh predicted.gg agent to this make.fun entry by signed receipt; the sandbox entrypoint `main.py` only copies it to the output directory. No secrets in the repo: the live bot reads `CT_API_KEY` and `RACE_COMMIT8` from its environment.
