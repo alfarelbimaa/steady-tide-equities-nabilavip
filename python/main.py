@@ -3,8 +3,11 @@
 Design: gamma=10 punishes variance ~ (gamma/2)*sigma^2, so the edge is a
 small, steady, diversified long book, never leverage or lottery sizing.
 - Target exposure is a single-digit fraction of equity, split across three
-  liquid instruments, entered in four time-spaced tranches per symbol
-  (12 fills minimum by construction, every order tagged mf1.<commit8>.<n>).
+  liquid instruments, entered in six time-spaced tranches per symbol
+  (every order tagged mf1.<commit8>.<n>).
+- Each tranche is sliced into small chunks: the venue cancels or rejects
+  larger market orders (volume_cap), and a cancelled chunk is retried
+  once at half size instead of silently shrinking the tranche.
 - A tranche is deferred while short-horizon momentum is sharply negative
   (do not catch a falling knife), but forced well before the deadline so
   the min-fills gate can never be missed.
@@ -23,7 +26,7 @@ COMMIT8 = os.environ["RACE_COMMIT8"].lower()
 CONFIG = json.loads(os.environ["STEADY_TIDE_CONFIG"])  # symbols/weights/class/deadline
 STATE_PATH = os.environ.get("BOT_STATE", "bot-state.json")
 TRANCHES = 6
-MAX_CHUNK_USD = 250.0  # venue volume_cap rejects larger market orders
+MAX_CHUNK_USD = 100.0  # venue volume_cap cancels/rejects larger market orders
 TRANCHE_GAP_SEC = int(CONFIG.get("tranche_gap_sec", 1500))
 POLL_SEC = 60
 
@@ -102,9 +105,12 @@ class Bot:
                 log(f"chunk {symbol} {i+1}/{chunks} status={st}")
                 if st == "filled":
                     filled += 1
-                elif st == "rejected":
+                elif st in ("rejected", "cancelled"):
+                    # A cancelled chunk (seen live at $187) must not
+                    # silently shrink the tranche: retry once, half size.
+                    log(f"chunk {symbol} {i+1}/{chunks} {st}: retrying at half size")
                     o2 = self.order(symbol, "buy", notional=size / 2)
-                    if o2: filled += 1
+                    if o2 and o2.get("id"): filled += 1
             if i + 1 < chunks: time.sleep(15)
         return filled > 0
     def momentum_ok(self, symbol, price):
